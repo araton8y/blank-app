@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
-from datetime import datetime
+from datetime import datetime, timedelta
+import time
 
 st.set_page_config(
     page_title="DAX Screener",
@@ -9,26 +10,96 @@ st.set_page_config(
 )
 
 st.title("📊 DAX Screener")
-st.markdown("Echtzeit-Analyse der DAX-Komponenten")
+st.markdown("Echtzeit-Analyse der DAX 40 Komponenten")
 
-# Demo-Daten (ohne externe Dependencies)
-DAX_DATA = {
-    'Unternehmen': ['SAP', 'Siemens', 'Allianz', 'BASF', 'Bayer', 'Deutsche Bank', 'Deutsche Telekom', 'E.ON', 'Infineon', 'Linde', 'Merck', 'Münchener Rück', 'Puma', 'RWE', 'Sartorius', 'Siemens Energy', 'Vonovia', 'Volkswagen'],
-    'Ticker': ['SAP.DE', 'SIE.DE', 'ALV.DE', 'BAS.DE', 'BAYN.DE', 'DBK.DE', 'DTE.DE', 'EOAN.DE', 'IFX.DE', 'LIN.DE', 'MRK.DE', 'MUV2.DE', 'PUM.DE', 'RWE.DE', 'SRT.DE', 'ENR.DE', 'VNA.DE', 'VOW.DE'],
-    'Kurs (€)': [145.30, 198.50, 275.20, 58.90, 32.10, 41.80, 28.45, 65.30, 47.20, 485.60, 178.90, 298.20, 82.50, 48.10, 425.80, 32.90, 52.40, 195.30],
-    'Änderung (%)': [2.5, -1.2, 3.8, 0.5, -2.1, 1.3, -0.8, 2.9, 1.6, -0.3, 3.2, 1.1, -1.5, 2.4, 0.9, -3.2, 1.8, 2.1],
-    'Volumen': [2500000, 1800000, 3200000, 1500000, 2100000, 2800000, 1900000, 2200000, 2600000, 1100000, 1400000, 900000, 1600000, 2300000, 800000, 1700000, 2000000, 2400000]
+# DAX 40 Komponenten
+DAX_STOCKS = {
+    "SAP": "SAP.DE",
+    "Siemens": "SIE.DE",
+    "Allianz": "ALV.DE",
+    "BASF": "BAS.DE",
+    "Bayer": "BAYN.DE",
+    "Deutsche Bank": "DBK.DE",
+    "Deutsche Telekom": "DTE.DE",
+    "E.ON": "EOAN.DE",
+    "Infineon": "IFX.DE",
+    "Linde": "LIN.DE",
+    "Merck": "MRK.DE",
+    "Münchener Rück": "MUV2.DE",
+    "Puma": "PUM.DE",
+    "RWE": "RWE.DE",
+    "Sartorius": "SRT.DE",
+    "Siemens Energy": "ENR.DE",
+    "Vonovia": "VNA.DE",
+    "Volkswagen": "VOW.DE",
+    "Commerzbank": "CBK.DE",
+    "Continental": "CON.DE",
 }
 
-df = pd.DataFrame(DAX_DATA)
+@st.cache_data(ttl=600)
+def load_dax_data():
+    try:
+        import yfinance as yf
+    except ImportError:
+        st.error("yfinance nicht installiert")
+        return pd.DataFrame()
+    
+    data = []
+    progress_bar = st.progress(0)
+    status_text = st.empty()
+    
+    for idx, (name, ticker) in enumerate(DAX_STOCKS.items()):
+        try:
+            status_text.text(f"Lade {name}...")
+            
+            # Lade Daten
+            df = yf.download(ticker, period="5d", progress=False)
+            
+            if not df.empty and len(df) > 0:
+                current = df['Close'].iloc[-1]
+                prev = df['Close'].iloc[-2] if len(df) > 1 else current
+                change_pct = ((current - prev) / prev * 100) if prev != 0 else 0
+                
+                # Berechne 52-Wochen High/Low
+                df_year = yf.download(ticker, period="1y", progress=False)
+                high_52w = df_year['High'].max() if not df_year.empty else current
+                low_52w = df_year['Low'].min() if not df_year.empty else current
+                
+                data.append({
+                    'Unternehmen': name,
+                    'Ticker': ticker,
+                    'Kurs (€)': round(current, 2),
+                    'Änderung (%)': round(change_pct, 2),
+                    'Volumen': int(df['Volume'].iloc[-1]) if 'Volume' in df.columns else 0,
+                    '52W High': round(high_52w, 2),
+                    '52W Low': round(low_52w, 2),
+                })
+        except Exception as e:
+            continue
+        
+        progress_bar.progress((idx + 1) / len(DAX_STOCKS))
+        time.sleep(0.1)  # Kurze Pause zwischen Requests
+    
+    status_text.empty()
+    progress_bar.empty()
+    return pd.DataFrame(data)
+
+st.write("⏳ Lade DAX 40 Daten...")
+df = load_dax_data()
+
+if df.empty:
+    st.error("❌ Keine Daten geladen. Versuche später erneut.")
+    st.stop()
 
 st.sidebar.header("🔧 Filter")
 view = st.sidebar.radio("Anzeige:", ["Alle", "📈 Gewinner", "📉 Verlierer"])
 
 if view == "📈 Gewinner":
-    df = df[df['Änderung (%)'] > 0]
+    df_filtered = df[df['Änderung (%)'] > 0]
 elif view == "📉 Verlierer":
-    df = df[df['Änderung (%)'] < 0]
+    df_filtered = df[df['Änderung (%)'] < 0]
+else:
+    df_filtered = df
 
 col1, col2, col3 = st.columns(3)
 col1.metric("📈 Gewinner", len(df[df['Änderung (%)'] > 0]))
@@ -37,8 +108,13 @@ col3.metric("Ø Änderung", f"{df['Änderung (%)'].mean():.2f}%")
 
 st.divider()
 st.subheader("📊 Kurse")
+
+# Formatiere DataFrame für Anzeige
+display_df = df_filtered.sort_values('Änderung (%)', ascending=False).copy()
+display_df['Änderung (%)'] = display_df['Änderung (%)'].apply(lambda x: f"{'📈' if x > 0 else '📉'} {x:.2f}%")
+
 st.dataframe(
-    df.sort_values('Änderung (%)', ascending=False),
+    display_df,
     use_container_width=True,
     height=500
 )
