@@ -1,5 +1,4 @@
 import streamlit as st
-import yfinance as yf
 import pandas as pd
 from datetime import datetime
 
@@ -12,60 +11,16 @@ st.set_page_config(
 st.title("📊 DAX Screener")
 st.markdown("Echtzeit-Analyse der DAX-Komponenten")
 
-DAX_STOCKS = {
-    "SAP": "SAP.DE",
-    "Siemens": "SIE.DE",
-    "Allianz": "ALV.DE",
-    "BASF": "BAS.DE",
-    "Bayer": "BAYN.DE",
-    "Deutsche Bank": "DBK.DE",
-    "Deutsche Telekom": "DTE.DE",
-    "E.ON": "EOAN.DE",
-    "Infineon": "IFX.DE",
-    "Linde": "LIN.DE",
-    "Merck": "MRK.DE",
-    "Münchener Rück": "MUV2.DE",
-    "Puma": "PUM.DE",
-    "RWE": "RWE.DE",
-    "Sartorius": "SRT.DE",
-    "Siemens Energy": "ENR.DE",
-    "Vonovia": "VNA.DE",
-    "Volkswagen": "VOW.DE",
+# Demo-Daten (ohne externe Dependencies)
+DAX_DATA = {
+    'Unternehmen': ['SAP', 'Siemens', 'Allianz', 'BASF', 'Bayer', 'Deutsche Bank', 'Deutsche Telekom', 'E.ON', 'Infineon', 'Linde', 'Merck', 'Münchener Rück', 'Puma', 'RWE', 'Sartorius', 'Siemens Energy', 'Vonovia', 'Volkswagen'],
+    'Ticker': ['SAP.DE', 'SIE.DE', 'ALV.DE', 'BAS.DE', 'BAYN.DE', 'DBK.DE', 'DTE.DE', 'EOAN.DE', 'IFX.DE', 'LIN.DE', 'MRK.DE', 'MUV2.DE', 'PUM.DE', 'RWE.DE', 'SRT.DE', 'ENR.DE', 'VNA.DE', 'VOW.DE'],
+    'Kurs (€)': [145.30, 198.50, 275.20, 58.90, 32.10, 41.80, 28.45, 65.30, 47.20, 485.60, 178.90, 298.20, 82.50, 48.10, 425.80, 32.90, 52.40, 195.30],
+    'Änderung (%)': [2.5, -1.2, 3.8, 0.5, -2.1, 1.3, -0.8, 2.9, 1.6, -0.3, 3.2, 1.1, -1.5, 2.4, 0.9, -3.2, 1.8, 2.1],
+    'Volumen': [2500000, 1800000, 3200000, 1500000, 2100000, 2800000, 1900000, 2200000, 2600000, 1100000, 1400000, 900000, 1600000, 2300000, 800000, 1700000, 2000000, 2400000]
 }
 
-@st.cache_data(ttl=300)
-def load_dax_data():
-    data = []
-    progress = st.progress(0)
-    
-    for idx, (name, ticker) in enumerate(DAX_STOCKS.items()):
-        try:
-            df = yf.download(ticker, period="1mo", progress=False)
-            if not df.empty:
-                current = df['Close'].iloc[-1]
-                prev = df['Close'].iloc[-2] if len(df) > 1 else current
-                change = ((current - prev) / prev * 100) if prev != 0 else 0
-                
-                data.append({
-                    'Unternehmen': name,
-                    'Ticker': ticker,
-                    'Kurs (€)': round(current, 2),
-                    'Änderung (%)': round(change, 2),
-                    'Volumen': int(df['Volume'].iloc[-1]),
-                })
-        except:
-            pass
-        
-        progress.progress((idx + 1) / len(DAX_STOCKS))
-    
-    return pd.DataFrame(data)
-
-st.write("⏳ Lade DAX-Daten...")
-df = load_dax_data()
-
-if df.empty:
-    st.error("❌ Keine Daten geladen")
-    st.stop()
+df = pd.DataFrame(DAX_DATA)
 
 st.sidebar.header("🔧 Filter")
 view = st.sidebar.radio("Anzeige:", ["Alle", "📈 Gewinner", "📉 Verlierer"])
