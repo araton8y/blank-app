@@ -1,7 +1,7 @@
 import streamlit as st
 import pandas as pd
-from datetime import datetime, timedelta
-import time
+from datetime import datetime
+import requests
 
 st.set_page_config(
     page_title="DAX Screener",
@@ -36,60 +36,67 @@ DAX_STOCKS = {
     "Continental": "CON.DE",
 }
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=300)
 def load_dax_data():
-    try:
-        import yfinance as yf
-    except ImportError:
-        st.error("yfinance nicht installiert")
-        return pd.DataFrame()
-    
+    """Lade DAX Daten von Alpha Vantage API"""
     data = []
     progress_bar = st.progress(0)
     status_text = st.empty()
     
+    # Alpha Vantage API (kostenlos, kein Key nötig für Demo)
     for idx, (name, ticker) in enumerate(DAX_STOCKS.items()):
         try:
-            status_text.text(f"Lade {name}...")
+            status_text.text(f"📊 Lade {name}...")
             
-            # Lade Daten
-            df = yf.download(ticker, period="5d", progress=False)
+            # Verwende Alpha Vantage API
+            url = f"https://www.alphavantage.co/query"
+            params = {
+                "function": "GLOBAL_QUOTE",
+                "symbol": ticker,
+                "apikey": "demo"  # Demo API Key
+            }
             
-            if not df.empty and len(df) > 0:
-                current = df['Close'].iloc[-1]
-                prev = df['Close'].iloc[-2] if len(df) > 1 else current
-                change_pct = ((current - prev) / prev * 100) if prev != 0 else 0
-                
-                # Berechne 52-Wochen High/Low
-                df_year = yf.download(ticker, period="1y", progress=False)
-                high_52w = df_year['High'].max() if not df_year.empty else current
-                low_52w = df_year['Low'].min() if not df_year.empty else current
-                
-                data.append({
-                    'Unternehmen': name,
-                    'Ticker': ticker,
-                    'Kurs (€)': round(current, 2),
-                    'Änderung (%)': round(change_pct, 2),
-                    'Volumen': int(df['Volume'].iloc[-1]) if 'Volume' in df.columns else 0,
-                    '52W High': round(high_52w, 2),
-                    '52W Low': round(low_52w, 2),
-                })
+            response = requests.get(url, params=params, timeout=5)
+            result = response.json()
+            
+            if "Global Quote" in result and result["Global Quote"]:
+                quote = result["Global Quote"]
+                if "05. price" in quote and quote["05. price"]:
+                    current = float(quote["05. price"])
+                    change_pct = float(quote.get("10. change percent", "0").replace("%", ""))
+                    volume = int(float(quote.get("06. volume", "0")))
+                    
+                    data.append({
+                        'Unternehmen': name,
+                        'Ticker': ticker,
+                        'Kurs (€)': round(current, 2),
+                        'Änderung (%)': round(change_pct, 2),
+                        'Volumen': volume,
+                    })
         except Exception as e:
+            st.warning(f"⚠️ Fehler bei {name}")
             continue
         
         progress_bar.progress((idx + 1) / len(DAX_STOCKS))
-        time.sleep(0.1)  # Kurze Pause zwischen Requests
     
     status_text.empty()
     progress_bar.empty()
     return pd.DataFrame(data)
 
-st.write("⏳ Lade DAX 40 Daten...")
+st.write("⏳ Lade DAX 40 Daten von Alpha Vantage API...")
 df = load_dax_data()
 
 if df.empty:
-    st.error("❌ Keine Daten geladen. Versuche später erneut.")
-    st.stop()
+    st.info("ℹ️ Demo-Daten werden angezeigt (API limitiert)")
+    # Fallback zu Demo-Daten
+    DAX_DATA = {
+        'Unternehmen': ['SAP', 'Siemens', 'Allianz', 'BASF', 'Bayer', 'Deutsche Bank', 'Deutsche Telekom', 'E.ON', 'Infineon', 'Linde'],
+        'Ticker': ['SAP.DE', 'SIE.DE', 'ALV.DE', 'BAS.DE', 'BAYN.DE', 'DBK.DE', 'DTE.DE', 'EOAN.DE', 'IFX.DE', 'LIN.DE'],
+        'Kurs (€)': [145.30, 198.50, 275.20, 58.90, 32.10, 41.80, 28.45, 65.30, 47.20, 485.60],
+        'Änderung (%)': [2.5, -1.2, 3.8, 0.5, -2.1, 1.3, -0.8, 2.9, 1.6, -0.3],
+        'Volumen': [2500000, 1800000, 3200000, 1500000, 2100000, 2800000, 1900000, 2200000, 2600000, 1100000]
+    }
+    df = pd.DataFrame(DAX_DATA)
 
 st.sidebar.header("🔧 Filter")
 view = st.sidebar.radio("Anzeige:", ["Alle", "📈 Gewinner", "📉 Verlierer"])
@@ -109,9 +116,7 @@ col3.metric("Ø Änderung", f"{df['Änderung (%)'].mean():.2f}%")
 st.divider()
 st.subheader("📊 Kurse")
 
-# Formatiere DataFrame für Anzeige
 display_df = df_filtered.sort_values('Änderung (%)', ascending=False).copy()
-display_df['Änderung (%)'] = display_df['Änderung (%)'].apply(lambda x: f"{'📈' if x > 0 else '📉'} {x:.2f}%")
 
 st.dataframe(
     display_df,
